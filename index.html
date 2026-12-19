@@ -32,7 +32,7 @@ header p{margin:6px 0 0;color:var(--mute)}
 </style>
 <header>
   <h1>Food scan</h1>
-  <p>Point your camera at a barcode to see what's really inside.</p>
+  <p>Hold a barcode inside the box. It scans by itself.</p>
 </header>
 
 <main>
@@ -57,7 +57,7 @@ header p{margin:6px 0 0;color:var(--mute)}
     <div class="frame"></div>
     <p id="camMsg">
       <svg class="barcode" width="84" height="48" viewBox="0 0 84 48" aria-hidden="true"><g fill="#c9ccd3"><rect x="0" width="4" height="48"/><rect x="7" width="2" height="48"/><rect x="12" width="5" height="48"/><rect x="20" width="2" height="48"/><rect x="25" width="3" height="48"/><rect x="31" width="6" height="48"/><rect x="40" width="2" height="48"/><rect x="45" width="4" height="48"/><rect x="52" width="2" height="48"/><rect x="57" width="5" height="48"/><rect x="65" width="3" height="48"/><rect x="71" width="2" height="48"/><rect x="76" width="4" height="48"/><rect x="82" width="2" height="48"/></g></svg>
-      Tap <b>Scan barcode</b> to start the camera
+      Starting camera… Tap here if it doesn't open
     </p>
   </div>
   <div class="actions">
@@ -103,6 +103,7 @@ tr:last-child td{border-bottom:0}
 .tag{font-size:13px;padding:4px 10px;border-radius:999px;background:var(--track)}
 .tag.warn{background:#ffe1d4;color:#8a2c06}
 .note{color:var(--mute);font-size:13px;margin:10px 0 0}
+#again{width:100%;margin-bottom:14px}
 .msg{text-align:center;color:var(--mute)}
 .msg a{color:var(--accent)}
 .spin{width:36px;height:36px;border:4px solid var(--track);border-top-color:var(--accent);border-radius:50%;margin:8px auto 12px;animation:r .8s linear infinite}
@@ -140,7 +141,50 @@ const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const FIELDS = 'product_name,product_name_en,brands,quantity,serving_size,image_front_small_url,image_url,nutriments,ingredients_text,ingredients_text_en,nutriscore_grade,nutriscore_score,nova_group,additives_tags,allergens_tags';
 
 /* ---------- scanning ---------- */
-let reader = null, scanning = false;
+let reader = null, detector = null, stream = null, timer = null, scanning = false;
+const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'];
+const CONSTRAINTS = { audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } };
+
+// Rejects misreads: checks the check digit on 12/13-digit food barcodes
+function validCode(c) {
+  c = String(c).replace(/\D/g, '');
+  if (c.length === 12 || c.length === 13) {
+    const d = c.split('').map(Number), check = d.pop();
+    const sum = d.reverse().reduce((s, x, i) => s + x * (i % 2 === 0 ? 3 : 1), 0);
+    return (10 - sum % 10) % 10 === check;
+  }
+  return c.length >= 6;
+}
+
+function found(code) {
+  if (!scanning || !validCode(code)) return false;
+  stopScan();
+  if (navigator.vibrate) navigator.vibrate(60);
+  lookup(code);
+  return true;
+}
+
+function focusCamera() {
+  const s = $('video').srcObject, t = s && s.getVideoTracks && s.getVideoTracks()[0];
+  if (t && t.applyConstraints) t.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+}
+
+// Phone's built-in barcode reader (fast; Android Chrome and some others)
+async function nativeDetector() {
+  if (!('BarcodeDetector' in window)) return null;
+  try {
+    const sup = await BarcodeDetector.getSupportedFormats();
+    const fm = FORMATS.filter(f => sup.includes(f));
+    return fm.length ? new BarcodeDetector({ formats: fm }) : null;
+  } catch { return null; }
+}
+
+function nativeLoop() {
+  if (!scanning) return;
+  detector.detect($('video'))
+    .then(codes => { if (!codes.some(c => found(c.rawValue))) timer = setTimeout(nativeLoop, 120); })
+    .catch(() => { timer = setTimeout(nativeLoop, 250); });
+}
 
 function getReader() {
   if (reader) return reader;
@@ -153,19 +197,24 @@ function getReader() {
 }
 
 async function startScan() {
-  if (scanning) return stopScan();
+  if (scanning) return;
+  scanning = true;
+  $('scanBtn').textContent = 'Stop camera';
+  $('cam').classList.add('on');
   try {
-    getReader();
-    scanning = true;
-    $('scanBtn').textContent = 'Stop';
-    $('cam').classList.add('on');
-    await reader.decodeFromVideoDevice(undefined, 'video', res => {
-      if (res && scanning) {
-        stopScan();
-        if (navigator.vibrate) navigator.vibrate(60);
-        lookup(res.getText());
-      }
-    });
+    detector = detector || await nativeDetector();
+    if (detector) {
+      stream = await navigator.mediaDevices.getUserMedia(CONSTRAINTS);
+      if (!scanning) return stopScan();
+      $('video').srcObject = stream;
+      await $('video').play();
+      focusCamera();
+      nativeLoop();
+    } else {
+      getReader();
+      await reader.decodeFromConstraints(CONSTRAINTS, 'video', res => { if (res) found(res.getText()); });
+      focusCamera();
+    }
   } catch (e) {
     stopScan();
     const denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
@@ -177,7 +226,10 @@ async function startScan() {
 
 function stopScan() {
   scanning = false;
+  clearTimeout(timer);
   try { reader && reader.reset(); } catch {}
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  $('video').srcObject = null;
   $('scanBtn').textContent = 'Scan barcode';
   $('cam').classList.remove('on');
 }
@@ -303,6 +355,7 @@ function render(code, p) {
 
   $('result').hidden = false;
   $('result').innerHTML = `
+    <button id="again" class="primary" type="button">Scan another</button>
     <div class="card">
       <div class="top">
         ${img ? `<img class="thumb" src="${esc(img)}" alt="">` : `<div class="thumb none">No photo</div>`}
@@ -368,7 +421,7 @@ function showLoading(text) {
 }
 function showMsg(html) {
   $('result').hidden = false;
-  $('result').innerHTML = `<div class="card msg">${html}</div>`;
+  $('result').innerHTML = `<div class="card msg">${html}</div><button id="again" class="primary" type="button">Try scanning again</button>`;
 }
 
 /* ---------- history ---------- */
@@ -391,14 +444,19 @@ function drawHistory() {
 }
 
 /* ---------- events ---------- */
-$('scanBtn').addEventListener('click', startScan);
+$('scanBtn').addEventListener('click', () => scanning ? stopScan() : startScan());
+$('cam').addEventListener('click', () => { if (!scanning) startScan(); });
+$('result').addEventListener('click', e => {
+  if (e.target.closest('#again')) { scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' }); startScan(); }
+});
 $('photo').addEventListener('change', e => scanPhoto(e.target.files[0]));
 document.querySelector('label[for=photo]').addEventListener('keydown', e => {
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('photo').click(); }
 });
 $('manual').addEventListener('submit', e => { e.preventDefault(); stopScan(); lookup($('code').value); });
-$('hist').addEventListener('click', e => { const b = e.target.closest('button[data-code]'); if (b) lookup(b.dataset.code); });
+$('hist').addEventListener('click', e => { const b = e.target.closest('button[data-code]'); if (b) { stopScan(); lookup(b.dataset.code); } });
 drawHistory();
+startScan(); // camera opens by itself and watches for a barcode
 }
 </script>
 </body>
