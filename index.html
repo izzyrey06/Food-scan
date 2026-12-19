@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Food scan</title>
+<meta name="theme-color" content="#14161b">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#f6f6f3,#121317);--card:light-dark(#ffffff,#1c1e24);--ink:light-dark(#17181c,#eef0f3);
+  --mute:light-dark(#62656d,#9ba0aa);--line:light-dark(#e3e3de,#2b2e36);--accent:#ff6b2c;--track:light-dark(#ececE6,#2a2d35)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Outfit,Inter,sans-serif;line-height:1.1;margin:0}
+button,.btn,input{font:inherit}
+button,.btn{min-height:48px;padding:0 18px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+button:focus-visible,.btn:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+main{max-width:640px;margin:0 auto;padding:0 16px 40px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{max-width:640px;margin:0 auto;padding:24px 16px 14px}
+header h1{font-size:36px}
+header p{margin:6px 0 0;color:var(--mute)}
+</style>
+<header>
+  <h1>Food scan</h1>
+  <p>Point your camera at a barcode to see what's really inside.</p>
+</header>
+
+<main>
+<style>
+.cam{position:relative;aspect-ratio:4/3;border-radius:22px;overflow:hidden;background:#0d0e11;display:grid;place-items:center}
+.cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .3s}
+.cam.on video{opacity:1}
+.frame{position:absolute;inset:28% 12%;border:3px solid rgba(255,255,255,.85);border-radius:14px;opacity:0;transition:opacity .3s}
+.cam.on .frame{opacity:1}
+.frame::after{content:"";position:absolute;left:6%;right:6%;top:50%;height:2px;background:var(--accent);box-shadow:0 0 12px var(--accent);animation:sweep 1.6s ease-in-out infinite alternate}
+@keyframes sweep{from{transform:translateY(-38px)}to{transform:translateY(38px)}}
+#camMsg{position:relative;color:#c9ccd3;text-align:center;padding:0 24px;margin:0}
+.cam.on #camMsg{display:none}
+.barcode{display:block;margin:0 auto 12px;opacity:.7}
+.actions{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:10px;margin-top:12px}
+#manual{display:flex;gap:10px;margin-top:10px}
+#manual input{flex:1;min-height:48px;padding:0 14px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:16px}
+</style>
+<section id="scanner">
+  <div class="cam" id="cam">
+    <video id="video" playsinline muted></video>
+    <div class="frame"></div>
+    <p id="camMsg">
+      <svg class="barcode" width="84" height="48" viewBox="0 0 84 48" aria-hidden="true"><g fill="#c9ccd3"><rect x="0" width="4" height="48"/><rect x="7" width="2" height="48"/><rect x="12" width="5" height="48"/><rect x="20" width="2" height="48"/><rect x="25" width="3" height="48"/><rect x="31" width="6" height="48"/><rect x="40" width="2" height="48"/><rect x="45" width="4" height="48"/><rect x="52" width="2" height="48"/><rect x="57" width="5" height="48"/><rect x="65" width="3" height="48"/><rect x="71" width="2" height="48"/><rect x="76" width="4" height="48"/><rect x="82" width="2" height="48"/></g></svg>
+      Tap <b>Scan barcode</b> to start the camera
+    </p>
+  </div>
+  <div class="actions">
+    <button id="scanBtn" class="primary" type="button">Scan barcode</button>
+    <label class="btn" for="photo" tabindex="0">Use a photo</label>
+    <input id="photo" type="file" accept="image/*" capture="environment" hidden>
+  </div>
+  <form id="manual">
+    <input id="code" inputmode="numeric" placeholder="Or type the barcode number" autocomplete="off" aria-label="Barcode number">
+    <button type="submit">Look up</button>
+  </form>
+</section>
+
+<style>
+#result{margin-top:22px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:18px;margin-bottom:14px}
+.top{display:grid;grid-template-columns:76px minmax(0,1fr);gap:14px;align-items:center}
+.thumb{width:76px;height:76px;border-radius:14px;object-fit:contain;background:#fff;border:1px solid var(--line)}
+.thumb.none{display:grid;place-items:center;color:var(--mute);font-size:12px}
+.top h2{font-size:22px}
+.brand{color:var(--mute);margin-top:4px;font-size:14px}
+.score{display:grid;grid-template-columns:150px minmax(0,1fr);gap:18px;align-items:center;margin-top:18px}
+.ring{position:relative;width:150px;height:150px}
+.ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ring .num{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+.ring .num b{font:700 42px/1 Outfit,sans-serif}
+.ring .num span{font-size:12px;color:var(--mute)}
+.verdict{font:700 26px/1.1 Outfit,sans-serif}
+.why{color:var(--mute);font-size:14px;margin:6px 0 10px}
+.badges{display:flex;flex-wrap:wrap;gap:6px}
+.badge{font-size:13px;font-weight:600;padding:5px 10px;border-radius:999px;border:1px solid var(--line)}
+.ns{color:#fff;border:0}
+@media(max-width:420px){.score{grid-template-columns:1fr;justify-items:center;text-align:center}.badges{justify-content:center}}
+.card h3{font-size:19px;margin-bottom:10px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{padding:9px 4px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{font-size:13px;color:var(--mute);font-weight:500}
+tr:last-child td{border-bottom:0}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;vertical-align:1px}
+.ingr{margin:0;font-size:15px}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.tag{font-size:13px;padding:4px 10px;border-radius:999px;background:var(--track)}
+.tag.warn{background:#ffe1d4;color:#8a2c06}
+.note{color:var(--mute);font-size:13px;margin:10px 0 0}
+.msg{text-align:center;color:var(--mute)}
+.msg a{color:var(--accent)}
+.spin{width:36px;height:36px;border:4px solid var(--track);border-top-color:var(--accent);border-radius:50%;margin:8px auto 12px;animation:r .8s linear infinite}
+@keyframes r{to{transform:rotate(360deg)}}
+</style>
+<section id="result" hidden aria-live="polite"></section>
+
+<style>
+#history{margin-top:26px}
+#history h2{font-size:20px;margin-bottom:10px}
+#hist{list-style:none;margin:0;padding:0}
+#hist button{width:100%;justify-content:flex-start;margin-bottom:8px;text-align:left;font-weight:500}
+#hist .hs{margin-left:auto;font-weight:700;font-family:Outfit,sans-serif}
+#hist .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.empty{color:var(--mute);font-size:14px}
+footer{max-width:640px;margin:0 auto;padding:0 16px 32px;color:var(--mute);font-size:13px}
+footer a{color:inherit}
+</style>
+<section id="history">
+  <h2>Recent scans</h2>
+  <ul id="hist"></ul>
+</section>
+</main>
+
+<footer>
+  Product data from <a href="https://world.openfoodfacts.org">Open Food Facts</a>, a free community database. The health score is a rough guide built from the Nutri-Score, processing level and additives. It isn't medical advice.
+</footer>
+
+<script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const FIELDS = 'product_name,product_name_en,brands,quantity,serving_size,image_front_small_url,image_url,nutriments,ingredients_text,ingredients_text_en,nutriscore_grade,nutriscore_score,nova_group,additives_tags,allergens_tags';
+
+/* ---------- scanning ---------- */
+let reader = null, scanning = false;
+
+function getReader() {
+  if (reader) return reader;
+  if (!window.ZXing) throw new Error('Barcode library did not load. Check your connection.');
+  const F = ZXing.BarcodeFormat, hints = new Map();
+  hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128]);
+  hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+  reader = new ZXing.BrowserMultiFormatReader(hints, 250);
+  return reader;
+}
+
+async function startScan() {
+  if (scanning) return stopScan();
+  try {
+    getReader();
+    scanning = true;
+    $('scanBtn').textContent = 'Stop';
+    $('cam').classList.add('on');
+    await reader.decodeFromVideoDevice(undefined, 'video', res => {
+      if (res && scanning) {
+        stopScan();
+        if (navigator.vibrate) navigator.vibrate(60);
+        lookup(res.getText());
+      }
+    });
+  } catch (e) {
+    stopScan();
+    const denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
+    $('camMsg').innerHTML = denied
+      ? 'Camera access was blocked. Allow it in your browser settings, or use a photo or type the number.'
+      : 'Camera not available here (' + esc(e.message || e) + '). Use a photo or type the number.';
+  }
+}
+
+function stopScan() {
+  scanning = false;
+  try { reader && reader.reset(); } catch {}
+  $('scanBtn').textContent = 'Scan barcode';
+  $('cam').classList.remove('on');
+}
+
+async function scanPhoto(file) {
+  if (!file) return;
+  stopScan();
+  const url = URL.createObjectURL(file);
+  showLoading('Reading barcode…');
+  try {
+    const res = await getReader().decodeFromImageUrl(url);
+    lookup(res.getText());
+  } catch {
+    showMsg("Couldn't find a barcode in that photo. Get closer, keep it flat and well lit, and try again.");
+  } finally {
+    URL.revokeObjectURL(url);
+    $('photo').value = '';
+  }
+}
+
+/* ---------- data ---------- */
+async function fetchProduct(code) {
+  const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${FIELDS}`);
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error('Server error ' + r.status);
+  const j = await r.json();
+  return j.status === 1 ? j.product : null;
+}
+
+async function lookup(raw) {
+  const code = String(raw).replace(/\D/g, '');
+  if (code.length < 6) return showMsg('That doesn’t look like a food barcode. They’re usually 8, 12 or 13 digits.');
+  $('code').value = code;
+  showLoading('Looking up ' + code + '…');
+  try {
+    let p = await fetchProduct(code);
+    if (!p && code.length === 12) p = await fetchProduct('0' + code);
+    if (!p) return showMsg(`Barcode <b>${esc(code)}</b> isn't in Open Food Facts yet. <a href="https://world.openfoodfacts.org/product/${esc(code)}">You can add it there</a>.`);
+    render(code, p);
+  } catch (e) {
+    showMsg('Couldn’t reach the food database. Check your connection and try again.');
+  }
+}
+
+/* ---------- health score ---------- */
+const num = v => (v === '' || v == null || !isFinite(v)) ? null : +v;
+
+function estimateNutriScore(n) {
+  let kj = num(n['energy-kj_100g']);
+  if (kj == null && num(n['energy-kcal_100g']) != null) kj = n['energy-kcal_100g'] * 4.184;
+  if (kj == null) kj = num(n.energy_100g);
+  const sugar = num(n.sugars_100g), sat = num(n['saturated-fat_100g']);
+  let sodium = num(n.sodium_100g);
+  if (sodium == null && num(n.salt_100g) != null) sodium = n.salt_100g / 2.5;
+  if (kj == null && sugar == null && sat == null) return null;
+  const pts = (v, step, max) => v == null ? 0 : Math.min(max, Math.floor(v / step));
+  const bad = pts(kj, 335, 10) + pts(sugar, 4.5, 10) + pts(sat, 1, 10) + pts(sodium == null ? null : sodium * 1000, 90, 10);
+  const good = pts(num(n.fiber_100g), 0.9, 5) + pts(num(n.proteins_100g), 1.6, 5);
+  return bad - good;
+}
+
+function healthScore(p) {
+  let ns = num(p.nutriscore_score), basis = 'Based on Nutri-Score';
+  if (ns == null) { ns = estimateNutriScore(p.nutriments || {}); basis = 'Estimated from nutrition facts'; }
+  if (ns == null) return null;
+  let s = 100 - (ns + 6) * 3;           // Nutri-Score: lower is healthier
+  const nova = +p.nova_group;
+  if (nova === 4) s -= 8; else if (nova === 1) s += 5;
+  s -= Math.min((p.additives_tags || []).length, 5);
+  return { s: Math.round(Math.max(0, Math.min(100, s))), basis };
+}
+
+const hue = s => s * 1.2;                // 0 = red, 120 = green
+const color = s => `hsl(${hue(s)} 72% 45%)`;
+const verdict = s => s >= 80 ? 'Excellent' : s >= 60 ? 'Good' : s >= 40 ? 'Okay' : s >= 20 ? 'Poor' : 'Bad';
+
+/* ---------- rendering ---------- */
+const NOVA = {1:'Unprocessed', 2:'Processed ingredient', 3:'Processed', 4:'Ultra-processed'};
+const NS_COLORS = {a:'#038141', b:'#85bb2f', c:'#e6a800', d:'#ee8100', e:'#e63e11'};
+const ROWS = [
+  ['Calories', 'energy-kcal', 'kcal'],
+  ['Fat', 'fat', 'g', [3, 17.5]],
+  ['Saturated fat', 'saturated-fat', 'g', [1.5, 5]],
+  ['Carbohydrates', 'carbohydrates', 'g'],
+  ['Sugars', 'sugars', 'g', [5, 22.5]],
+  ['Fiber', 'fiber', 'g'],
+  ['Protein', 'proteins', 'g'],
+  ['Salt', 'salt', 'g', [0.3, 1.5]],
+];
+const fmt = v => v == null ? '–' : (v < 10 ? (Math.round(v * 10) / 10) : Math.round(v)).toLocaleString();
+const tidy = t => t.replace(/^[a-z]{2}:/, '').replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+
+function render(code, p) {
+  const n = p.nutriments || {};
+  const name = p.product_name_en || p.product_name || 'Unnamed product';
+  const brand = [p.brands, p.quantity].filter(Boolean).join(' · ');
+  const img = p.image_front_small_url || p.image_url;
+  const hs = healthScore(p);
+  const grade = (p.nutriscore_grade || '').toLowerCase();
+  const nova = +p.nova_group;
+  const additives = (p.additives_tags || []).map(t => t.replace(/^en:/, '').toUpperCase());
+  const allergens = (p.allergens_tags || []).map(tidy);
+  const hasServing = ROWS.some(r => num(n[r[1] + '_serving']) != null);
+
+  const R = 52, C = 2 * Math.PI * R;
+  const badges = [
+    NS_COLORS[grade] ? `<span class="badge ns" style="background:${NS_COLORS[grade]}">Nutri-Score ${grade.toUpperCase()}</span>` : '',
+    NOVA[nova] ? `<span class="badge">NOVA ${nova} · ${NOVA[nova]}</span>` : '',
+    `<span class="badge">${additives.length} additive${additives.length === 1 ? '' : 's'}</span>`,
+  ].join('');
+
+  const rows = ROWS.map(([label, key, unit, lim]) => {
+    const v100 = num(n[key + '_100g']), vs = num(n[key + '_serving']);
+    let dot = '';
+    if (lim && v100 != null) {
+      const c = v100 <= lim[0] ? '#2fa84f' : v100 > lim[1] ? '#e5432a' : '#f0a500';
+      dot = `<span class="dot" style="background:${c}"></span>`;
+    }
+    return `<tr><td>${dot}${label}</td><td>${fmt(v100)} ${unit}</td>${hasServing ? `<td>${fmt(vs)} ${unit}</td>` : ''}</tr>`;
+  }).join('');
+
+  const ingredients = p.ingredients_text_en || p.ingredients_text;
+
+  $('result').hidden = false;
+  $('result').innerHTML = `
+    <div class="card">
+      <div class="top">
+        ${img ? `<img class="thumb" src="${esc(img)}" alt="">` : `<div class="thumb none">No photo</div>`}
+        <div><h2>${esc(name)}</h2><div class="brand">${esc(brand)}${brand ? ' · ' : ''}${esc(code)}</div></div>
+      </div>
+      <div class="score">
+        <div class="ring" role="img" aria-label="Health score ${hs ? hs.s : 'unknown'} out of 100">
+          <svg viewBox="0 0 120 120">
+            <circle cx="60" cy="60" r="${R}" fill="none" stroke="var(--track)" stroke-width="12"/>
+            <circle id="arc" cx="60" cy="60" r="${R}" fill="none" stroke="${hs ? color(0) : 'var(--mute)'}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C}"/>
+          </svg>
+          <div class="num"><b id="scoreNum">${hs ? 0 : '?'}</b><span>out of 100</span></div>
+        </div>
+        <div>
+          <div class="verdict" id="verdict" style="color:${hs ? color(hs.s) : 'var(--mute)'}">${hs ? verdict(hs.s) : 'Not enough data'}</div>
+          <p class="why">${hs ? hs.basis + ', processing level and additives.' : 'This product has no nutrition facts yet.'}</p>
+          <div class="badges">${badges}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Nutrition facts</h3>
+      <table>
+        <thead><tr><th></th><th>Per 100 g</th>${hasServing ? `<th>Per serving${p.serving_size ? ` (${esc(p.serving_size)})` : ''}</th>` : ''}</tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <p class="note">Dots show low, medium or high levels per 100 g, using UK traffic-light guidelines.</p>
+    </div>
+
+    <div class="card">
+      <h3>Ingredients</h3>
+      <p class="ingr">${ingredients ? esc(ingredients) : 'No ingredients listed for this product.'}</p>
+      ${allergens.length ? `<div class="tags">${allergens.map(a => `<span class="tag warn">Contains ${esc(a)}</span>`).join('')}</div>` : ''}
+      ${additives.length ? `<div class="tags">${additives.map(a => `<span class="tag">${esc(a)}</span>`).join('')}</div>` : ''}
+    </div>`;
+
+  if (hs) animateRing(hs.s, C);
+  saveHistory({ code, name, brand: p.brands || '', s: hs ? hs.s : null });
+  $('result').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+}
+
+function animateRing(target, C) {
+  const arc = $('arc'), out = $('scoreNum');
+  const set = v => {
+    arc.setAttribute('stroke-dashoffset', C * (1 - v / 100));
+    arc.setAttribute('stroke', color(v));
+    out.textContent = Math.round(v);
+  };
+  if (reduce) return set(target);
+  const t0 = performance.now(), dur = 1100;
+  const step = t => {
+    const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    set(target * e);
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function showLoading(text) {
+  $('result').hidden = false;
+  $('result').innerHTML = `<div class="card msg"><div class="spin"></div>${esc(text)}</div>`;
+}
+function showMsg(html) {
+  $('result').hidden = false;
+  $('result').innerHTML = `<div class="card msg">${html}</div>`;
+}
+
+/* ---------- history ---------- */
+const KEY = 'foodscan.history';
+function loadHistory() { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } }
+function saveHistory(item) {
+  const list = [item, ...loadHistory().filter(h => h.code !== item.code)].slice(0, 15);
+  try { localStorage.setItem(KEY, JSON.stringify(list)); } catch {}
+  drawHistory();
+}
+function drawHistory() {
+  const list = loadHistory();
+  $('hist').innerHTML = list.length
+    ? list.map(h => `<li><button type="button" data-code="${esc(h.code)}">
+        <span class="dot" style="background:${h.s == null ? 'var(--mute)' : color(h.s)}"></span>
+        <span class="nm">${esc(h.name)}</span>
+        <span class="hs" style="color:${h.s == null ? 'var(--mute)' : color(h.s)}">${h.s == null ? '–' : h.s}</span>
+      </button></li>`).join('')
+    : '<li class="empty">Nothing scanned yet.</li>';
+}
+
+/* ---------- events ---------- */
+$('scanBtn').addEventListener('click', startScan);
+$('photo').addEventListener('change', e => scanPhoto(e.target.files[0]));
+document.querySelector('label[for=photo]').addEventListener('keydown', e => {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('photo').click(); }
+});
+$('manual').addEventListener('submit', e => { e.preventDefault(); stopScan(); lookup($('code').value); });
+$('hist').addEventListener('click', e => { const b = e.target.closest('button[data-code]'); if (b) lookup(b.dataset.code); });
+drawHistory();
+}
+</script>
+</body>
+</html>
