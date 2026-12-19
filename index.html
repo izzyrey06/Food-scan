@@ -47,7 +47,9 @@ header p{margin:6px 0 0;color:var(--mute)}
 #camMsg{position:relative;color:#c9ccd3;text-align:center;padding:0 24px;margin:0}
 .cam.on #camMsg{display:none}
 .barcode{display:block;margin:0 auto 12px;opacity:.7}
-.actions{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:10px;margin-top:12px}
+.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.wide{grid-column:1/-1}
+.hint{color:var(--mute);font-size:14px;margin:10px 2px 0}
 #manual{display:flex;gap:10px;margin-top:10px}
 #manual input{flex:1;min-height:48px;padding:0 14px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:16px}
 </style>
@@ -61,10 +63,13 @@ header p{margin:6px 0 0;color:var(--mute)}
     </p>
   </div>
   <div class="actions">
-    <button id="scanBtn" class="primary" type="button">Scan barcode</button>
-    <label class="btn" for="photo" tabindex="0">Use a photo</label>
+    <button id="scanBtn" class="primary wide" type="button">Scan barcode</button>
+    <label class="btn" for="photo" tabindex="0">Barcode photo</label>
+    <label class="btn" for="label" tabindex="0">Scan label</label>
     <input id="photo" type="file" accept="image/*" capture="environment" hidden>
+    <input id="label" type="file" accept="image/*" hidden>
   </div>
+  <p class="hint">No barcode? Tap <b>Scan label</b> and photograph the Nutrition Facts and ingredients.</p>
   <form id="manual">
     <input id="code" inputmode="numeric" placeholder="Or type the barcode number" autocomplete="off" aria-label="Barcode number">
     <button type="submit">Look up</button>
@@ -103,7 +108,14 @@ tr:last-child td{border-bottom:0}
 .tag{font-size:13px;padding:4px 10px;border-radius:999px;background:var(--track)}
 .tag.warn{background:#ffe1d4;color:#8a2c06}
 .note{color:var(--mute);font-size:13px;margin:10px 0 0}
-#again{width:100%;margin-bottom:14px}
+#again,#addPhoto{width:100%;margin-bottom:14px}
+.lv{width:96px;min-height:40px;font-size:16px;text-align:right;padding:0 8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+#sform{display:flex;gap:8px;margin-top:12px}
+#sform input{flex:1;min-height:48px;padding:0 12px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:16px}
+.plist button{width:100%;justify-content:flex-start;margin-top:8px;text-align:left;font-weight:500;padding:6px 12px}
+.plist img{width:40px;height:40px;object-fit:contain;background:#fff;border-radius:8px;flex:none}
+.plist .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plist small{color:var(--mute);display:block}
 .msg{text-align:center;color:var(--mute)}
 .msg a{color:var(--accent)}
 .spin{width:36px;height:36px;border:4px solid var(--track);border-top-color:var(--accent);border-radius:50%;margin:8px auto 12px;animation:r .8s linear infinite}
@@ -334,7 +346,6 @@ function render(code, p) {
   const allergens = (p.allergens_tags || []).map(tidy);
   const hasServing = ROWS.some(r => num(n[r[1] + '_serving']) != null);
 
-  const R = 52, C = 2 * Math.PI * R;
   const badges = [
     NS_COLORS[grade] ? `<span class="badge ns" style="background:${NS_COLORS[grade]}">Nutri-Score ${grade.toUpperCase()}</span>` : '',
     NOVA[nova] ? `<span class="badge">NOVA ${nova} · ${NOVA[nova]}</span>` : '',
@@ -361,20 +372,7 @@ function render(code, p) {
         ${img ? `<img class="thumb" src="${esc(img)}" alt="">` : `<div class="thumb none">No photo</div>`}
         <div><h2>${esc(name)}</h2><div class="brand">${esc(brand)}${brand ? ' · ' : ''}${esc(code)}</div></div>
       </div>
-      <div class="score">
-        <div class="ring" role="img" aria-label="Health score ${hs ? hs.s : 'unknown'} out of 100">
-          <svg viewBox="0 0 120 120">
-            <circle cx="60" cy="60" r="${R}" fill="none" stroke="var(--track)" stroke-width="12"/>
-            <circle id="arc" cx="60" cy="60" r="${R}" fill="none" stroke="${hs ? color(0) : 'var(--mute)'}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C}"/>
-          </svg>
-          <div class="num"><b id="scoreNum">${hs ? 0 : '?'}</b><span>out of 100</span></div>
-        </div>
-        <div>
-          <div class="verdict" id="verdict" style="color:${hs ? color(hs.s) : 'var(--mute)'}">${hs ? verdict(hs.s) : 'Not enough data'}</div>
-          <p class="why">${hs ? hs.basis + ', processing level and additives.' : 'This product has no nutrition facts yet.'}</p>
-          <div class="badges">${badges}</div>
-        </div>
-      </div>
+      ${scoreBlock(hs, hs ? hs.basis + ', processing level and additives.' : 'This product has no nutrition facts yet.', badges)}
     </div>
 
     <div class="card">
@@ -396,6 +394,223 @@ function render(code, p) {
   if (hs) animateRing(hs.s, C);
   saveHistory({ code, name, brand: p.brands || '', s: hs ? hs.s : null });
   $('result').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+}
+
+const R = 52, C = 2 * Math.PI * R;
+
+function scoreBlock(hs, why, badges) {
+  return `<div class="score">
+    <div class="ring" id="ring" role="img" aria-label="Health score ${hs ? hs.s : 'unknown'} out of 100">
+      <svg viewBox="0 0 120 120">
+        <circle cx="60" cy="60" r="${R}" fill="none" stroke="var(--track)" stroke-width="12"/>
+        <circle id="arc" cx="60" cy="60" r="${R}" fill="none" stroke="${hs ? color(0) : 'var(--mute)'}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C}"/>
+      </svg>
+      <div class="num"><b id="scoreNum">${hs ? 0 : '?'}</b><span>out of 100</span></div>
+    </div>
+    <div>
+      <div class="verdict" id="verdict" style="color:${hs ? color(hs.s) : 'var(--mute)'}">${hs ? verdict(hs.s) : 'Not enough data'}</div>
+      <p class="why" id="why">${why}</p>
+      <div class="badges">${badges}</div>
+    </div>
+  </div>`;
+}
+
+// Instant update (used while editing label numbers)
+function setRing(hs) {
+  const arc = $('arc');
+  if (!arc) return;
+  arc.setAttribute('stroke-dashoffset', hs ? C * (1 - hs.s / 100) : C);
+  arc.setAttribute('stroke', hs ? color(hs.s) : 'var(--mute)');
+  $('scoreNum').textContent = hs ? hs.s : '?';
+  $('verdict').textContent = hs ? verdict(hs.s) : 'Not enough data';
+  $('verdict').style.color = hs ? color(hs.s) : 'var(--mute)';
+  $('ring').setAttribute('aria-label', `Health score ${hs ? hs.s : 'unknown'} out of 100`);
+}
+
+/* ---------- label scanning (reads the photo on your phone) ---------- */
+const OCR_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+let ocrWorker = null, labelText = '', addMode = false, lab = null;
+
+function loadScript(src) {
+  return new Promise((ok, no) => {
+    if (window.Tesseract) return ok();
+    const s = document.createElement('script');
+    s.src = src; s.onload = ok; s.onerror = () => no(new Error('could not load the text reader'));
+    document.head.appendChild(s);
+  });
+}
+
+async function getOCR() {
+  if (ocrWorker) return ocrWorker;
+  await loadScript(OCR_URL);
+  ocrWorker = await Tesseract.createWorker('eng', 1, {
+    logger: m => {
+      const el = $('ocrStatus');
+      if (!el) return;
+      if (m.status === 'recognizing text') el.textContent = 'Reading label… ' + Math.round(m.progress * 100) + '%';
+      else el.textContent = 'Getting the text reader ready (slower the first time)…';
+    }
+  });
+  return ocrWorker;
+}
+
+// Shrink, grayscale and boost contrast so the text reads better
+async function prepImage(file) {
+  const url = URL.createObjectURL(file), img = new Image();
+  img.src = url;
+  await img.decode();
+  const k = Math.min(1, 1800 / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0, c.width, c.height);
+  URL.revokeObjectURL(url);
+  const d = ctx.getImageData(0, 0, c.width, c.height), p = d.data;
+  for (let i = 0; i < p.length; i += 4) {
+    const g = Math.max(0, Math.min(255, (0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2] - 128) * 1.4 + 128));
+    p[i] = p[i + 1] = p[i + 2] = g;
+  }
+  ctx.putImageData(d, 0, 0);
+  return c;
+}
+
+async function scanLabel(file, add) {
+  if (!file) return;
+  stopScan();
+  $('result').hidden = false;
+  $('result').innerHTML = `<div class="card msg"><div class="spin"></div><span id="ocrStatus">Preparing photo…</span></div>`;
+  $('result').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  try {
+    const img = await prepImage(file);
+    const { data } = await (await getOCR()).recognize(img);
+    labelText = add ? labelText + '\n' + data.text : data.text;
+    const L = parseLabel(labelText);
+    if (L.found) renderLabel(L); else showSearch(labelText);
+  } catch (e) {
+    showMsg('Couldn’t read that photo (' + esc(e.message || e) + '). Try again with the label flat, close up and well lit.');
+  } finally {
+    $('label').value = '';
+  }
+}
+
+const UPF = ['high fructose corn syrup', 'corn syrup', 'hydrogenated', 'maltodextrin', 'dextrose', 'artificial flavor',
+  'natural flavor', 'modified food starch', 'modified corn starch', 'sucralose', 'aspartame', 'acesulfame', 'carrageenan',
+  'diglycerides', 'soy lecithin', 'xanthan gum', 'red 40', 'yellow 5', 'yellow 6', 'blue 1', 'caramel color',
+  'sodium benzoate', 'potassium sorbate', 'polysorbate', 'tbhq', 'bht', 'emulsifier', 'flavouring', 'colour'];
+
+function parseLabel(raw) {
+  const t = raw.replace(/\r/g, '')
+    .replace(/\b[Oo](?=\s?m?g\b)/g, '0').replace(/\b[lI|](?=\s?m?g\b)/g, '1')   // common misreads: Og, lg
+    .replace(/(\d),(\d{3})\b/g, '$1$2').replace(/(\d),(\d)/g, '$1.$2');
+  const f = t.replace(/\s+/g, ' ');
+  const N = '(\\d+(?:\\.\\d+)?)';
+  const grab = (...res) => { for (const re of res) { const m = f.match(new RegExp(re, 'i')); if (m) return { v: parseFloat(m[1]), u: (m[2] || '').toLowerCase() }; } return null; };
+  const val = (...res) => { const g = grab(...res); return g ? g.v : null; };
+
+  const v = {
+    kcal: val(N + '\\s*kcal', 'calories\\D{0,14}?(\\d{1,4})\\b'),
+    fat: val('total fat\\D{0,8}?' + N + '\\s*g', '\\bfat\\D{0,8}?' + N + '\\s*g'),
+    sat: val('saturat\\w*(?: fat)?\\D{0,8}?' + N + '\\s*g'),
+    carbs: val('carbohydrate\\w*\\D{0,8}?' + N + '\\s*g'),
+    sugars: val('sugars\\D{0,8}?' + N + '\\s*g'),
+    fiber: val('fib(?:er|re)\\D{0,8}?' + N + '\\s*g'),
+    protein: val('protein\\D{0,8}?' + N + '\\s*g'),
+    sodium: null, serving: null,
+  };
+  const na = grab('sodium\\D{0,8}?' + N + '\\s*(mg|g)\\b');
+  if (na) v.sodium = na.u === 'g' ? na.v * 1000 : na.v;
+  else { const salt = val('\\bsalt\\D{0,8}?' + N + '\\s*g'); if (salt != null) v.sodium = Math.round(salt / 2.5 * 1000); }
+  v.serving = val('serving size[^()]{0,40}\\(\\s*' + N + '\\s*(?:g|ml)', 'serving size\\D{0,30}?' + N + '\\s*(?:g|ml)\\b');
+  const per100 = /per\s*100\s*(g|ml)/i.test(f) && v.serving == null;
+
+  const im = t.match(/ingredients?\s*[:;.]?\s*([\s\S]{10,1200}?)(?=\n\s*\n|\bcontains\b|allergen|distributed|manufactured|nutrition facts|$)/i);
+  const ingredients = im ? im[1].replace(/\s+/g, ' ').trim().replace(/[.,;]$/, '') : '';
+  const am = f.match(/contains[:\s]+([a-z ,&]+?)(?:\.|$|ingredients|may contain)/i);
+  const allergens = am ? am[1].split(/,|&|\band\b/i).map(s => s.trim()).filter(s => s.length > 2).map(s => s[0].toUpperCase() + s.slice(1).toLowerCase()) : [];
+  const low = ingredients.toLowerCase();
+  const markers = [...new Set(UPF.filter(w => low.includes(w)))];
+  const hits = ['kcal', 'fat', 'sat', 'carbs', 'sugars', 'protein', 'sodium'].filter(k => v[k] != null).length;
+  return { found: hits >= 3, v, per100, ingredients, allergens, markers };
+}
+
+function labelScore(L) {
+  const g = L.per100 ? 100 : num(L.v.serving);
+  if (!g) return null;
+  const k = 100 / g, x = key => num(L.v[key]) == null ? null : L.v[key] * k;
+  const ns = estimateNutriScore({
+    'energy-kcal_100g': x('kcal'), sugars_100g: x('sugars'), 'saturated-fat_100g': x('sat'),
+    sodium_100g: x('sodium') == null ? null : x('sodium') / 1000, fiber_100g: x('fiber'), proteins_100g: x('protein'),
+  });
+  if (ns == null) return null;
+  let s = 100 - (ns + 6) * 3;
+  if (L.markers.length >= 2) s -= 8;
+  return { s: Math.round(Math.max(0, Math.min(100, s))) };
+}
+
+const LROWS = [['serving', 'Serving size', 'g'], ['kcal', 'Calories', 'kcal'], ['fat', 'Total fat', 'g'], ['sat', 'Saturated fat', 'g'],
+  ['carbs', 'Carbohydrates', 'g'], ['sugars', 'Sugars', 'g'], ['fiber', 'Fiber', 'g'], ['protein', 'Protein', 'g'], ['sodium', 'Sodium', 'mg']];
+
+function renderLabel(L) {
+  lab = L;
+  const hs = labelScore(L);
+  const heavy = L.markers.length >= 2;
+  const rows = LROWS.filter(r => !(L.per100 && r[0] === 'serving')).map(([k, label, unit]) =>
+    `<tr><td>${label}</td><td><input class="lv" data-k="${k}" type="number" inputmode="decimal" step="any" min="0" value="${L.v[k] ?? ''}" aria-label="${label} in ${unit}"> ${unit}</td></tr>`).join('');
+  const badges = `<span class="badge">From your photo</span>${heavy ? '<span class="badge">Likely ultra-processed</span>' : ''}`;
+  $('result').hidden = false;
+  $('result').innerHTML = `
+    <button id="again" class="primary" type="button">Scan another</button>
+    <div class="card">
+      <h2 style="font-size:22px">Scanned label</h2>
+      <div class="brand">Check the numbers below. Fix anything the camera misread and the score updates.</div>
+      ${scoreBlock(hs, 'Estimated from the label' + (heavy ? ', with points off for signs of heavy processing.' : '.'), badges)}
+    </div>
+    <div class="card">
+      <h3>Nutrition facts</h3>
+      <table><thead><tr><th></th><th>${L.per100 ? 'Per 100 g' : 'Per serving'}</th></tr></thead><tbody>${rows}</tbody></table>
+      <p class="note" id="lnote">${hs ? '' : 'Enter the serving size in grams (it’s in brackets next to “Serving size”) to get a score.'}</p>
+    </div>
+    <div class="card">
+      <h3>Ingredients</h3>
+      <p class="ingr">${L.ingredients ? esc(L.ingredients) : 'Couldn’t find the ingredients. Tap “Add another photo” and photograph that part of the package.'}</p>
+      ${L.allergens.length ? `<div class="tags">${L.allergens.map(a => `<span class="tag warn">Contains ${esc(a)}</span>`).join('')}</div>` : ''}
+      ${L.markers.length ? `<p class="note">Processing signs found:</p><div class="tags">${L.markers.map(m => `<span class="tag">${esc(m)}</span>`).join('')}</div>` : ''}
+    </div>
+    <button id="addPhoto" type="button">Add another photo</button>`;
+  if (hs) animateRing(hs.s, C);
+}
+
+/* ---------- find a product by the words on the package ---------- */
+const STOP = new Set(['with', 'from', 'this', 'that', 'your', 'have', 'free', 'best', 'more', 'than', 'only', 'made', 'real', 'great', 'taste', 'weight', 'size', 'store', 'keep', 'open', 'here', 'each', 'contains', 'serving', 'product']);
+
+function showSearch(text) {
+  const words = [...new Set((text.toLowerCase().match(/[a-z]{4,}/g) || []).filter(w => !STOP.has(w)))].slice(0, 4);
+  $('result').hidden = false;
+  $('result').innerHTML = `
+    <div class="card">
+      <h3>No nutrition label in that photo</h3>
+      <p class="ingr">Searching the food database by the words on the package instead. Edit them if they look off.</p>
+      <form id="sform"><input id="sq" value="${esc(words.join(' '))}" aria-label="Search words" autocomplete="off"><button type="submit">Search</button></form>
+      <div class="plist" id="plist"></div>
+    </div>
+    <button id="again" class="primary" type="button">Try scanning again</button>`;
+  if (words.length) runSearch(words.join(' '));
+  else $('plist').innerHTML = '<p class="note">Couldn’t make out any words. Type the product name above, or photograph the Nutrition Facts panel.</p>';
+}
+
+async function runSearch(q) {
+  const list = $('plist');
+  list.innerHTML = '<div class="spin"></div>';
+  try {
+    const r = await fetch('https://world.openfoodfacts.org/cgi/search.pl?search_simple=1&action=process&json=1&page_size=6&fields=code,product_name,brands,image_front_small_url&search_terms=' + encodeURIComponent(q));
+    const j = await r.json();
+    const ps = (j.products || []).filter(p => p.code && p.product_name);
+    list.innerHTML = ps.length
+      ? ps.map(p => `<button type="button" data-code="${esc(p.code)}">${p.image_front_small_url ? `<img src="${esc(p.image_front_small_url)}" alt="">` : ''}<span class="nm">${esc(p.product_name)}<small>${esc(p.brands || '')}</small></span></button>`).join('')
+      : '<p class="note">No matches. Try different words, or photograph the Nutrition Facts panel instead.</p>';
+  } catch {
+    list.innerHTML = '<p class="note">Couldn’t reach the food database. Check your connection and try again.</p>';
+  }
 }
 
 function animateRing(target, C) {
@@ -448,6 +663,24 @@ $('scanBtn').addEventListener('click', () => scanning ? stopScan() : startScan()
 $('cam').addEventListener('click', () => { if (!scanning) startScan(); });
 $('result').addEventListener('click', e => {
   if (e.target.closest('#again')) { scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' }); startScan(); }
+  else if (e.target.closest('#addPhoto')) { addMode = true; $('label').click(); }
+  else { const b = e.target.closest('.plist button[data-code]'); if (b) lookup(b.dataset.code); }
+});
+$('result').addEventListener('input', e => {
+  const k = e.target.dataset && e.target.dataset.k;
+  if (!k || !lab) return;
+  lab.v[k] = num(e.target.value);
+  const hs = labelScore(lab);
+  setRing(hs);
+  $('lnote').textContent = hs ? '' : 'Enter the serving size in grams (it’s in brackets next to “Serving size”) to get a score.';
+});
+$('result').addEventListener('submit', e => {
+  if (e.target.id === 'sform') { e.preventDefault(); runSearch($('sq').value); }
+});
+$('label').addEventListener('change', e => { scanLabel(e.target.files[0], addMode); addMode = false; });
+document.querySelector('label[for=label]').addEventListener('click', () => { addMode = false; });
+document.querySelector('label[for=label]').addEventListener('keydown', e => {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('label').click(); }
 });
 $('photo').addEventListener('change', e => scanPhoto(e.target.files[0]));
 document.querySelector('label[for=photo]').addEventListener('keydown', e => {
