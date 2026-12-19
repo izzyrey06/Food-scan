@@ -29,14 +29,24 @@ main{max-width:640px;margin:0 auto;padding:0 16px 40px}
 header{max-width:640px;margin:0 auto;padding:24px 16px 14px}
 header h1{font-size:36px}
 header p{margin:6px 0 0;color:var(--mute)}
+.hrow{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#gear{min-height:44px;padding:0 14px;font-size:15px}
 </style>
 <header>
-  <h1>Food scan</h1>
-  <p>Hold a barcode inside the box. It scans by itself.</p>
+  <div class="hrow">
+    <h1>Food scan</h1>
+    <button id="gear" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</button>
+  </div>
+  <p id="tagline">Hold a barcode inside the box. It scans by itself.</p>
 </header>
 
 <main>
 <style>
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin-bottom:10px;border-radius:16px;background:var(--track)}
+.seg button{min-height:44px;border:0;border-radius:12px;background:transparent;color:var(--mute)}
+.seg button[aria-checked=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.cam.product .frame{inset:7%}
+.cam.product .frame::after{display:none}
 .cam{position:relative;aspect-ratio:4/3;border-radius:22px;overflow:hidden;background:#0d0e11;display:grid;place-items:center}
 .cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .3s}
 .cam.on video{opacity:1}
@@ -54,6 +64,10 @@ header p{margin:6px 0 0;color:var(--mute)}
 #manual input{flex:1;min-height:48px;padding:0 14px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:16px}
 </style>
 <section id="scanner">
+  <div class="seg" role="radiogroup" aria-label="What to scan">
+    <button type="button" role="radio" data-mode="barcode">Barcode</button>
+    <button type="button" role="radio" data-mode="product">Product</button>
+  </div>
   <div class="cam" id="cam">
     <video id="video" playsinline muted></video>
     <div class="frame"></div>
@@ -138,6 +152,38 @@ footer a{color:inherit}
   <h2>Recent scans</h2>
   <ul id="hist"></ul>
 </section>
+
+<style>
+dialog{width:min(560px,calc(100% - 24px));border:1px solid var(--line);border-radius:22px;padding:20px;background:var(--card);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+dialog h2{font-size:24px;margin-bottom:12px}
+dialog h3{font-size:18px;margin:18px 0 6px}
+dialog fieldset{border:0;padding:0;margin:0;display:grid;gap:6px}
+dialog legend{font-weight:600;margin-bottom:6px}
+dialog .opt{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:12px}
+dialog .opt input{width:20px;height:20px;accent-color:var(--accent)}
+#apikey{width:100%;min-height:48px;padding:0 12px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:16px;margin-top:8px}
+.drow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+#closeSet{width:100%;margin-top:16px}
+dialog a{color:var(--accent)}
+</style>
+<dialog id="settings">
+  <h2>Settings</h2>
+  <fieldset>
+    <legend>Open the camera in</legend>
+    <label class="opt"><input type="radio" name="mode" value="barcode"> Barcode mode</label>
+    <label class="opt"><input type="radio" name="mode" value="product"> Product mode</label>
+  </fieldset>
+  <h3>Smart product recognition (optional)</h3>
+  <p class="note">Without a key, Product mode reads the words on the package and searches for them. With a Claude API key, Claude looks at the photo and identifies the product, which is much more accurate. Get a key at <a href="https://console.anthropic.com">console.anthropic.com</a>. Each scan costs a small amount on your Anthropic account. The key is saved only in this browser on this device.</p>
+  <input id="apikey" type="password" autocomplete="off" placeholder="Paste Claude API key (sk-ant-…)" aria-label="Claude API key">
+  <div class="drow">
+    <button id="delkey" type="button">Remove key</button>
+    <button id="savekey" class="primary" type="button">Save key</button>
+  </div>
+  <p class="note" id="keystate"></p>
+  <button id="closeSet" type="button">Done</button>
+</dialog>
 </main>
 
 <footer>
@@ -211,7 +257,7 @@ function getReader() {
 async function startScan() {
   if (scanning) return;
   scanning = true;
-  $('scanBtn').textContent = 'Stop camera';
+  updateBtn();
   $('cam').classList.add('on');
   try {
     detector = detector || await nativeDetector();
@@ -242,7 +288,7 @@ function stopScan() {
   try { reader && reader.reset(); } catch {}
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   $('video').srcObject = null;
-  $('scanBtn').textContent = 'Scan barcode';
+  updateBtn();
   $('cam').classList.remove('on');
 }
 
@@ -454,17 +500,35 @@ async function getOCR() {
   return ocrWorker;
 }
 
-// Shrink, grayscale and boost contrast so the text reads better
-async function prepImage(file) {
+// Draws a photo or camera frame onto a canvas, shrunk to a sensible size
+function toCanvas(src, w, h, max = 1600) {
+  const k = Math.min(1, max / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * k); c.height = Math.round(h * k);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  return c;
+}
+
+async function loadImage(file) {
   const url = URL.createObjectURL(file), img = new Image();
   img.src = url;
   await img.decode();
-  const k = Math.min(1, 1800 / Math.max(img.naturalWidth, img.naturalHeight));
-  const c = document.createElement('canvas');
-  c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
-  const ctx = c.getContext('2d');
-  ctx.drawImage(img, 0, 0, c.width, c.height);
+  const c = toCanvas(img, img.naturalWidth, img.naturalHeight, 1800);
   URL.revokeObjectURL(url);
+  return c;
+}
+
+function grabFrame() {
+  const v = $('video');
+  return scanning && v.videoWidth ? toCanvas(v, v.videoWidth, v.videoHeight) : null;
+}
+
+// Grayscale + contrast boost so the text reader does better
+function toGray(src) {
+  const c = document.createElement('canvas');
+  c.width = src.width; c.height = src.height;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(src, 0, 0);
   const d = ctx.getImageData(0, 0, c.width, c.height), p = d.data;
   for (let i = 0; i < p.length; i += 4) {
     const g = Math.max(0, Math.min(255, (0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2] - 128) * 1.4 + 128));
@@ -474,23 +538,128 @@ async function prepImage(file) {
   return c;
 }
 
+function working(text) {
+  $('result').hidden = false;
+  $('result').innerHTML = `<div class="card msg"><div class="spin"></div><span id="ocrStatus">${esc(text)}</span></div>`;
+  $('result').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+}
+
 async function scanLabel(file, add) {
   if (!file) return;
   stopScan();
-  $('result').hidden = false;
-  $('result').innerHTML = `<div class="card msg"><div class="spin"></div><span id="ocrStatus">Preparing photo…</span></div>`;
-  $('result').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  working('Preparing photo…');
   try {
-    const img = await prepImage(file);
-    const { data } = await (await getOCR()).recognize(img);
+    const img = await loadImage(file);
+    const { data } = await (await getOCR()).recognize(toGray(img));
     labelText = add ? labelText + '\n' + data.text : data.text;
     const L = parseLabel(labelText);
-    if (L.found) renderLabel(L); else showSearch(labelText);
+    if (L.found) renderLabel(L);
+    else if (!(await smartIdentify(img))) showSearch(labelText, 'No nutrition label found, so searching by the words on the package. ');
   } catch (e) {
     showMsg('Couldn’t read that photo (' + esc(e.message || e) + '). Try again with the label flat, close up and well lit.');
   } finally {
     $('label').value = '';
   }
+}
+
+/* ---------- product mode ---------- */
+const store = {
+  get: k => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} },
+};
+const MODE_KEY = 'foodscan.mode', API_KEY = 'foodscan.claudeKey';
+let mode = store.get(MODE_KEY) === 'product' ? 'product' : 'barcode';
+
+function setMode(m) {
+  mode = m;
+  store.set(MODE_KEY, m);
+  document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.mode === m)));
+  document.querySelectorAll('input[name=mode]').forEach(r => { r.checked = r.value === m; });
+  $('cam').classList.toggle('product', m === 'product');
+  $('tagline').textContent = m === 'product'
+    ? 'Fill the box with the package and tap Identify product.'
+    : 'Hold a barcode inside the box. It scans by itself.';
+  updateBtn();
+}
+
+function updateBtn() {
+  $('scanBtn').textContent = mode === 'product'
+    ? (scanning ? 'Identify product' : 'Start camera')
+    : (scanning ? 'Stop camera' : 'Scan barcode');
+}
+
+const PROMPT = 'Identify the packaged food or drink product in this photo. Reply with only JSON, no other text: ' +
+  '{"is_food": true or false, "name": "product name", "brand": "brand or empty", ' +
+  '"query": "2 to 5 words to search a food database, brand first", "barcode": "the barcode digits only if clearly readable, else empty"}';
+
+async function askClaude(canvas, key) {
+  const data = canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json', 'x-api-key': key,
+      'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true',
+    },
+    body: JSON.stringify({
+      model: 'claude-haiku-5-5', max_tokens: 300,
+      messages: [{ role: 'user', content: [
+        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } },
+        { type: 'text', text: PROMPT },
+      ] }],
+    }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j.error && j.error.message) || 'API error ' + r.status);
+  const txt = (j.content || []).map(c => c.text || '').join('');
+  const m = txt.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error('unexpected reply');
+  return JSON.parse(m[0]);
+}
+
+// Uses Claude if a key is saved. Returns true if it handled the result.
+let smartNote = '';
+async function smartIdentify(canvas) {
+  smartNote = '';
+  const key = store.get(API_KEY);
+  if (!key) return false;
+  const st = $('ocrStatus');
+  if (st) st.textContent = 'Asking Claude what this is…';
+  try {
+    const info = await askClaude(canvas, key);
+    if (info.is_food === false) { showMsg('That doesn’t look like a food or drink. Try again with the package filling the box.'); return true; }
+    if (info.barcode && validCode(info.barcode)) { lookup(info.barcode); return true; }
+    const title = [info.brand, info.name].filter(Boolean).join(' ');
+    searchView(info.query || title, title ? 'Looks like ' + title : 'Product found', 'Tap the matching product for its full details.');
+    return true;
+  } catch (e) {
+    smartNote = 'Smart recognition didn’t work (' + (e.message || e) + '), so reading the words on the package instead. ';
+    return false;
+  }
+}
+
+async function identifyProduct() {
+  const frame = grabFrame();
+  if (!frame) return showMsg('The camera isn’t ready yet. Give it a second and try again.');
+  stopScan();
+  working('Identifying product…');
+  if (await smartIdentify(frame)) return;
+  try {
+    const st = $('ocrStatus');
+    if (st) st.textContent = 'Reading the package…';
+    const { data } = await (await getOCR()).recognize(toGray(frame));
+    labelText = data.text;
+    const L = parseLabel(data.text);
+    if (L.found) renderLabel(L); else showSearch(data.text, smartNote);
+  } catch (e) {
+    showMsg('Couldn’t identify that (' + esc(e.message || e) + '). Try again closer, in good light.');
+  }
+}
+
+function openSettings() {
+  $('apikey').value = '';
+  $('keystate').textContent = store.get(API_KEY) ? 'A key is saved. Smart recognition is on.' : 'No key saved. Product mode reads the words on the package.';
+  setMode(mode);
+  $('settings').showModal();
 }
 
 const UPF = ['high fructose corn syrup', 'corn syrup', 'hydrogenated', 'maltodextrin', 'dextrose', 'artificial flavor',
@@ -583,19 +752,23 @@ function renderLabel(L) {
 /* ---------- find a product by the words on the package ---------- */
 const STOP = new Set(['with', 'from', 'this', 'that', 'your', 'have', 'free', 'best', 'more', 'than', 'only', 'made', 'real', 'great', 'taste', 'weight', 'size', 'store', 'keep', 'open', 'here', 'each', 'contains', 'serving', 'product']);
 
-function showSearch(text) {
+function showSearch(text, note = '') {
   const words = [...new Set((text.toLowerCase().match(/[a-z]{4,}/g) || []).filter(w => !STOP.has(w)))].slice(0, 4);
+  searchView(words.join(' '), 'Searching by the words on the package', note + 'Edit the words if they look off.');
+  if (!words.length) $('plist').innerHTML = '<p class="note">Couldn’t make out any words. Type the product name above, or photograph the Nutrition Facts panel.</p>';
+}
+
+function searchView(q, title, sub) {
   $('result').hidden = false;
   $('result').innerHTML = `
     <div class="card">
-      <h3>No nutrition label in that photo</h3>
-      <p class="ingr">Searching the food database by the words on the package instead. Edit them if they look off.</p>
-      <form id="sform"><input id="sq" value="${esc(words.join(' '))}" aria-label="Search words" autocomplete="off"><button type="submit">Search</button></form>
+      <h3>${esc(title)}</h3>
+      <p class="ingr">${esc(sub)}</p>
+      <form id="sform"><input id="sq" value="${esc(q)}" aria-label="Search words" autocomplete="off"><button type="submit">Search</button></form>
       <div class="plist" id="plist"></div>
     </div>
     <button id="again" class="primary" type="button">Try scanning again</button>`;
-  if (words.length) runSearch(words.join(' '));
-  else $('plist').innerHTML = '<p class="note">Couldn’t make out any words. Type the product name above, or photograph the Nutrition Facts panel.</p>';
+  if (q) runSearch(q);
 }
 
 async function runSearch(q) {
@@ -659,7 +832,25 @@ function drawHistory() {
 }
 
 /* ---------- events ---------- */
-$('scanBtn').addEventListener('click', () => scanning ? stopScan() : startScan());
+$('scanBtn').addEventListener('click', () => {
+  if (mode === 'product') scanning ? identifyProduct() : startScan();
+  else scanning ? stopScan() : startScan();
+});
+document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', () => setMode(r.value)));
+$('gear').addEventListener('click', openSettings);
+$('closeSet').addEventListener('click', () => $('settings').close());
+$('savekey').addEventListener('click', () => {
+  const k = $('apikey').value.trim();
+  if (!k) { $('keystate').textContent = 'Paste a key first.'; return; }
+  store.set(API_KEY, k);
+  $('apikey').value = '';
+  $('keystate').textContent = 'Key saved. Smart recognition is on.';
+});
+$('delkey').addEventListener('click', () => {
+  store.set(API_KEY, null);
+  $('keystate').textContent = 'Key removed. Product mode reads the words on the package.';
+});
 $('cam').addEventListener('click', () => { if (!scanning) startScan(); });
 $('result').addEventListener('click', e => {
   if (e.target.closest('#again')) { scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' }); startScan(); }
@@ -689,7 +880,8 @@ document.querySelector('label[for=photo]').addEventListener('keydown', e => {
 $('manual').addEventListener('submit', e => { e.preventDefault(); stopScan(); lookup($('code').value); });
 $('hist').addEventListener('click', e => { const b = e.target.closest('button[data-code]'); if (b) { stopScan(); lookup(b.dataset.code); } });
 drawHistory();
-startScan(); // camera opens by itself and watches for a barcode
+setMode(mode);
+startScan(); // camera opens by itself (and still catches barcodes in Product mode)
 }
 </script>
 </body>
