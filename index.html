@@ -162,7 +162,7 @@ dialog fieldset{border:0;padding:0;margin:0;display:grid;gap:6px}
 dialog legend{font-weight:600;margin-bottom:6px}
 dialog .opt{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:12px}
 dialog .opt input{width:20px;height:20px;accent-color:var(--accent)}
-#apikey{width:100%;min-height:48px;padding:0 12px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:16px;margin-top:8px}
+#apikey,#usdakey{width:100%;min-height:48px;padding:0 12px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:16px;margin-top:8px}
 .drow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
 #closeSet{width:100%;margin-top:16px}
 dialog a{color:var(--accent)}
@@ -182,12 +182,22 @@ dialog a{color:var(--accent)}
     <button id="savekey" class="primary" type="button">Save key</button>
   </div>
   <p class="note" id="keystate"></p>
+  <h3>Databases</h3>
+  <p class="note">Open Food Facts is always checked first. It's a free worldwide database run by volunteers.</p>
+  <label class="opt"><input type="checkbox" id="useUsda"> Also check USDA FoodData Central</label>
+  <p class="note">The US government's free database of about 450,000 branded US products. It fills in products and details Open Food Facts is missing. It works without a key, but the shared free key allows only about 30 lookups an hour. For more, get your own free key at <a href="https://api.data.gov/signup/">api.data.gov/signup</a>.</p>
+  <input id="usdakey" type="password" autocomplete="off" placeholder="USDA API key (optional)" aria-label="USDA API key">
+  <div class="drow">
+    <button id="delusda" type="button">Remove key</button>
+    <button id="saveusda" class="primary" type="button">Save key</button>
+  </div>
+  <p class="note" id="usdastate"></p>
   <button id="closeSet" type="button">Done</button>
 </dialog>
 </main>
 
 <footer>
-  Product data from <a href="https://world.openfoodfacts.org">Open Food Facts</a>, a free community database. The health score is a rough guide built from the Nutri-Score, processing level and additives. It isn't medical advice.
+  Product data from <a href="https://world.openfoodfacts.org">Open Food Facts</a> and <a href="https://fdc.nal.usda.gov">USDA FoodData Central</a>. The health score is a rough guide built from the Nutri-Score, processing level and additives. It isn't medical advice.
 </footer>
 
 <script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
@@ -317,19 +327,89 @@ async function fetchProduct(code) {
   return j.status === 1 ? j.product : null;
 }
 
+/* USDA FoodData Central: free US government database of branded foods */
+const USDA_KEY = 'foodscan.usdaKey', USDA_ON = 'foodscan.usda';
+const usdaOn = () => store.get(USDA_ON) !== '0';
+const usdaKey = () => store.get(USDA_KEY) || 'DEMO_KEY';
+const strip0 = s => String(s || '').replace(/^0+/, '');
+const titleCase = s => String(s || '').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+const sentenceCase = s => String(s || '').toLowerCase().replace(/(^|[.!?]\s+)([a-z])/g, (m, a, b) => a + b.toUpperCase());
+const USDA_MAP = { 1008: 'energy-kcal', 1062: 'energy-kj', 1004: 'fat', 1258: 'saturated-fat', 1005: 'carbohydrates',
+  2000: 'sugars', 1063: 'sugars', 1079: 'fiber', 1003: 'proteins', 1093: 'sodium' };
+
+async function usdaSearch(query, size) {
+  const r = await fetch(`https://api.nal.usda.gov/fdc/v1/foods/search?api_key=${encodeURIComponent(usdaKey())}&dataType=Branded&pageSize=${size}&query=${encodeURIComponent(query)}`);
+  if (r.status === 429) throw new Error('limit');
+  if (!r.ok) throw new Error('USDA error ' + r.status);
+  return (await r.json()).foods || [];
+}
+
+function fromUSDA(f) {
+  const n = {};
+  for (const x of f.foodNutrients || []) {
+    const k = USDA_MAP[x.nutrientId];
+    if (!k || x.value == null || n[k + '_100g'] != null) continue;
+    let v = +x.value;
+    if (k === 'sodium') { if (String(x.unitName).toUpperCase() === 'MG') v /= 1000; n.salt_100g = +(v * 2.5).toFixed(3); }
+    n[k + '_100g'] = v;                       // USDA branded values are per 100 g/ml
+  }
+  const sz = num(f.servingSize), unit = ({ grm: 'g', mlt: 'ml' })[String(f.servingSizeUnit || '').toLowerCase()] || String(f.servingSizeUnit || '').toLowerCase();
+  if (sz && /^(g|ml)$/.test(unit)) for (const k of Object.keys(n)) n[k.replace('_100g', '_serving')] = +(n[k] * sz / 100).toFixed(2);
+  return {
+    product_name: titleCase(f.description),
+    brands: titleCase(f.brandName || f.brandOwner),
+    serving_size: sz ? `${sz} ${unit}${f.householdServingFullText ? ' (' + f.householdServingFullText.toLowerCase() + ')' : ''}` : '',
+    ingredients_text: sentenceCase(f.ingredients),
+    nutriments: n,
+  };
+}
+
+async function fetchUSDA(code) {
+  const foods = await usdaSearch(code, 10);
+  const f = foods.find(x => strip0(x.gtinUpc) === strip0(code));
+  return f ? fromUSDA(f) : null;
+}
+
+function incomplete(p) {
+  const n = p.nutriments || {};
+  return !(p.ingredients_text_en || p.ingredients_text) || (num(n['energy-kcal_100g']) == null && num(n.sugars_100g) == null);
+}
+
+// Keep Open Food Facts values, fill the gaps from USDA
+function mergeProducts(off, usda) {
+  const m = { ...usda };
+  for (const [k, v] of Object.entries(off)) if (v !== '' && v != null && !(Array.isArray(v) && !v.length)) m[k] = v;
+  m.nutriments = { ...(usda.nutriments || {}) };
+  for (const [k, v] of Object.entries(off.nutriments || {})) if (num(v) != null) m.nutriments[k] = v;
+  return m;
+}
+
 async function lookup(raw) {
   const code = String(raw).replace(/\D/g, '');
   if (code.length < 6) return showMsg('That doesn’t look like a food barcode. They’re usually 8, 12 or 13 digits.');
   $('code').value = code;
   showLoading('Looking up ' + code + '…');
+  let p = null, offFailed = false, usdaNote = '';
+  const sources = [];
   try {
-    let p = await fetchProduct(code);
+    p = await fetchProduct(code);
     if (!p && code.length === 12) p = await fetchProduct('0' + code);
-    if (!p) return showMsg(`Barcode <b>${esc(code)}</b> isn't in Open Food Facts yet. <a href="https://world.openfoodfacts.org/product/${esc(code)}">You can add it there</a>.`);
-    render(code, p);
-  } catch (e) {
-    showMsg('Couldn’t reach the food database. Check your connection and try again.');
+  } catch { offFailed = true; }
+  if (p) sources.push('Open Food Facts');
+  if (usdaOn() && (!p || incomplete(p))) {
+    try {
+      const u = await fetchUSDA(code);
+      if (u) { p = p ? mergeProducts(p, u) : u; sources.push('USDA'); }
+    } catch (e) {
+      usdaNote = e.message === 'limit' ? ' The USDA database hit its hourly limit. Add your own free USDA key in Settings for more lookups.' : '';
+    }
   }
+  if (!p) {
+    if (offFailed) return showMsg('Couldn’t reach the food databases. Check your connection and try again.');
+    return showMsg(`Barcode <b>${esc(code)}</b> isn't in ${usdaOn() ? 'Open Food Facts or the USDA database' : 'Open Food Facts'} yet.${esc(usdaNote)} Try <b>Scan label</b> instead, or <a href="https://world.openfoodfacts.org/product/${esc(code)}">add it to Open Food Facts</a>.`);
+  }
+  p._sources = sources;
+  render(code, p);
 }
 
 /* ---------- health score ---------- */
@@ -356,6 +436,11 @@ function healthScore(p) {
   let s = 100 - (ns + 6) * 3;           // Nutri-Score: lower is healthier
   const nova = +p.nova_group;
   if (nova === 4) s -= 8; else if (nova === 1) s += 5;
+  else {
+    // No processing data (e.g. USDA products): look for ultra-processed ingredients instead
+    const ing = (p.ingredients_text_en || p.ingredients_text || '').toLowerCase();
+    if (UPF.filter(w => ing.includes(w)).length >= 2) s -= 8;
+  }
   s -= Math.min((p.additives_tags || []).length, 5);
   return { s: Math.round(Math.max(0, Math.min(100, s))), basis };
 }
@@ -395,7 +480,7 @@ function render(code, p) {
   const badges = [
     NS_COLORS[grade] ? `<span class="badge ns" style="background:${NS_COLORS[grade]}">Nutri-Score ${grade.toUpperCase()}</span>` : '',
     NOVA[nova] ? `<span class="badge">NOVA ${nova} · ${NOVA[nova]}</span>` : '',
-    `<span class="badge">${additives.length} additive${additives.length === 1 ? '' : 's'}</span>`,
+    p.additives_tags ? `<span class="badge">${additives.length} additive${additives.length === 1 ? '' : 's'}</span>` : '',
   ].join('');
 
   const rows = ROWS.map(([label, key, unit, lim]) => {
@@ -416,7 +501,8 @@ function render(code, p) {
     <div class="card">
       <div class="top">
         ${img ? `<img class="thumb" src="${esc(img)}" alt="">` : `<div class="thumb none">No photo</div>`}
-        <div><h2>${esc(name)}</h2><div class="brand">${esc(brand)}${brand ? ' · ' : ''}${esc(code)}</div></div>
+        <div><h2>${esc(name)}</h2><div class="brand">${esc(brand)}${brand ? ' · ' : ''}${esc(code)}</div>
+        ${p._sources && p._sources.length ? `<div class="brand">Data: ${esc(p._sources.join(' + '))}</div>` : ''}</div>
       </div>
       ${scoreBlock(hs, hs ? hs.basis + ', processing level and additives.' : 'This product has no nutrition facts yet.', badges)}
     </div>
@@ -658,6 +744,9 @@ async function identifyProduct() {
 function openSettings() {
   $('apikey').value = '';
   $('keystate').textContent = store.get(API_KEY) ? 'A key is saved. Smart recognition is on.' : 'No key saved. Product mode reads the words on the package.';
+  $('usdakey').value = '';
+  $('useUsda').checked = usdaOn();
+  $('usdastate').textContent = store.get(USDA_KEY) ? 'Your USDA key is saved.' : 'Using the shared free USDA key.';
   setMode(mode);
   $('settings').showModal();
 }
@@ -774,16 +863,21 @@ function searchView(q, title, sub) {
 async function runSearch(q) {
   const list = $('plist');
   list.innerHTML = '<div class="spin"></div>';
-  try {
-    const r = await fetch('https://world.openfoodfacts.org/cgi/search.pl?search_simple=1&action=process&json=1&page_size=6&fields=code,product_name,brands,image_front_small_url&search_terms=' + encodeURIComponent(q));
-    const j = await r.json();
-    const ps = (j.products || []).filter(p => p.code && p.product_name);
-    list.innerHTML = ps.length
-      ? ps.map(p => `<button type="button" data-code="${esc(p.code)}">${p.image_front_small_url ? `<img src="${esc(p.image_front_small_url)}" alt="">` : ''}<span class="nm">${esc(p.product_name)}<small>${esc(p.brands || '')}</small></span></button>`).join('')
-      : '<p class="note">No matches. Try different words, or photograph the Nutrition Facts panel instead.</p>';
-  } catch {
-    list.innerHTML = '<p class="note">Couldn’t reach the food database. Check your connection and try again.</p>';
+  const offReq = fetch('https://world.openfoodfacts.org/cgi/search.pl?search_simple=1&action=process&json=1&page_size=6&fields=code,product_name,brands,image_front_small_url&search_terms=' + encodeURIComponent(q))
+    .then(r => r.json()).then(j => (j.products || []).filter(p => p.code && p.product_name).map(p => ({ ...p, src: 'Open Food Facts' })));
+  const usdaReq = usdaOn()
+    ? usdaSearch(q, 5).then(fs => fs.filter(f => f.gtinUpc).map(f => ({ code: f.gtinUpc, product_name: titleCase(f.description), brands: titleCase(f.brandName || f.brandOwner), src: 'USDA' })))
+    : Promise.resolve([]);
+  const [a, b] = await Promise.allSettled([offReq, usdaReq]);
+  if (a.status === 'rejected' && b.status === 'rejected') {
+    list.innerHTML = '<p class="note">Couldn’t reach the food databases. Check your connection and try again.</p>';
+    return;
   }
+  const seen = new Set(), ps = [];
+  for (const p of [...(a.value || []), ...(b.value || [])]) { const k = strip0(p.code); if (!seen.has(k)) { seen.add(k); ps.push(p); } }
+  list.innerHTML = ps.length
+    ? ps.map(p => `<button type="button" data-code="${esc(p.code)}">${p.image_front_small_url ? `<img src="${esc(p.image_front_small_url)}" alt="">` : ''}<span class="nm">${esc(p.product_name)}<small>${esc([p.brands, p.src].filter(Boolean).join(' · '))}</small></span></button>`).join('')
+    : '<p class="note">No matches. Try different words, or photograph the Nutrition Facts panel instead.</p>';
 }
 
 function animateRing(target, C) {
@@ -846,6 +940,18 @@ $('savekey').addEventListener('click', () => {
   store.set(API_KEY, k);
   $('apikey').value = '';
   $('keystate').textContent = 'Key saved. Smart recognition is on.';
+});
+$('useUsda').addEventListener('change', e => store.set(USDA_ON, e.target.checked ? '1' : '0'));
+$('saveusda').addEventListener('click', () => {
+  const k = $('usdakey').value.trim();
+  if (!k) { $('usdastate').textContent = 'Paste a key first.'; return; }
+  store.set(USDA_KEY, k);
+  $('usdakey').value = '';
+  $('usdastate').textContent = 'Your USDA key is saved.';
+});
+$('delusda').addEventListener('click', () => {
+  store.set(USDA_KEY, null);
+  $('usdastate').textContent = 'Using the shared free USDA key.';
 });
 $('delkey').addEventListener('click', () => {
   store.set(API_KEY, null);
